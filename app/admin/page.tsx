@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import { formatDateLabel } from "@/lib/time";
@@ -14,29 +16,69 @@ const BADGE: Record<string, string> = {
   CANCELLED: "bg-stone-200 text-stone-600",
 };
 
-export default async function AdminPage() {
+// S9: the filter comes from the URL (?date=YYYY-MM-DD). Anything invalid is ignored.
+const dateParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
   await requireAdmin();
 
+  const { date: rawDate } = await searchParams;
+  const parsed = dateParam.safeParse(rawDate);
+  const date = parsed.success ? parsed.data : undefined;
+
   const bookings = await prisma.booking.findMany({
+    where: date ? { date } : undefined,
     include: { service: true },
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
   });
 
   return (
     <main className="mx-auto max-w-2xl px-4 py-8">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Bookings</h1>
-          <p className="text-stone-600">{bookings.length} total</p>
+          <p className="text-stone-600">
+            {bookings.length} {date ? `on ${date}` : "total"}
+          </p>
         </div>
         <form action={logout}>
           <button className="text-teal-800 underline">Log out</button>
         </form>
       </div>
 
+      <form method="get" className="mb-6 flex items-end gap-2">
+        <div className="flex-1">
+          <label htmlFor="date" className="text-sm font-medium">Filter by date</label>
+          <input
+            id="date"
+            name="date"
+            type="date"
+            defaultValue={date ?? ""}
+            className="mt-1 h-11 w-full rounded-lg border border-stone-300 bg-white px-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-800"
+          />
+        </div>
+        <button
+          type="submit"
+          className="h-11 rounded-lg bg-teal-800 px-4 text-sm font-medium text-white hover:bg-teal-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-800 focus-visible:ring-offset-2"
+        >
+          Filter
+        </button>
+        {date && (
+          <Link href="/admin" className="flex h-11 items-center text-teal-800 underline">
+            Clear
+          </Link>
+        )}
+      </form>
+
       {bookings.length === 0 ? (
         <p className="rounded-lg border border-stone-200 bg-white p-4 text-stone-600">
-          No bookings yet. New bookings appear here as soon as customers make them.
+          {date
+            ? `No bookings on ${date}. Pick another date or clear the filter.`
+            : "No bookings yet. New bookings appear here as soon as customers make them."}
         </p>
       ) : (
         <ul className="space-y-3">
